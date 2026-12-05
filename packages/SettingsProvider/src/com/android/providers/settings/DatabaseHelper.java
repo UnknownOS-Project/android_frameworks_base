@@ -2279,6 +2279,12 @@ class DatabaseHelper extends SQLiteOpenHelper {
             stmt = db.compileStatement("INSERT OR IGNORE INTO global(name,value)"
                     + " VALUES(?,?);");
 
+            // UnknownOS: encrypted DNS through Quad9 out of the box
+            loadStringSetting(stmt, Settings.Global.PRIVATE_DNS_MODE,
+                    R.string.def_private_dns_mode);
+            loadStringSetting(stmt, Settings.Global.PRIVATE_DNS_SPECIFIER,
+                    R.string.def_private_dns_specifier);
+
             // --- Previously in 'system'
             loadBooleanSetting(stmt, Settings.Global.AIRPLANE_MODE_ON,
                     R.bool.def_airplane_mode_on);

@@ -355,4 +355,8 @@
 
     <!-- Default for Settings.Global.AIRPLANE_MODE_SYNC -->
     <bool name="def_airplane_mode_sync_enabled">true</bool>
+
+    <!-- UnknownOS: defaults for Settings.Global.PRIVATE_DNS_MODE and PRIVATE_DNS_SPECIFIER -->
+    <string name="def_private_dns_mode" translatable="false">hostname</string>
+    <string name="def_private_dns_specifier" translatable="false">dns.quad9.net</string>
 </resources>

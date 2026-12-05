@@ -560,7 +560,12 @@ public class ThemeOverlayController implements CoreStartable, Dumpable {
         // We should check if the device has specific hardware color styles, load the relative
         // color palette and more also save the setting in our shared setting with ThemePicker.
         WallpaperColors systemColor;
-        if (hardwareColorStyles() && !mDeviceProvisionedController.isCurrentUserSetup()) {
+        // UnknownOS: also apply the default colors when no theme has been stored yet, even if
+        // the user already counts as set up (seen on the emulator).
+        final boolean noStoredTheme = TextUtils.isEmpty(mSecureSettings.getStringForUser(
+                Settings.Secure.THEME_CUSTOMIZATION_OVERLAY_PACKAGES, userId));
+        if (hardwareColorStyles()
+                && (!mDeviceProvisionedController.isCurrentUserSetup() || noStoredTheme)) {
             HardwareDefaultSetting defaultSettings = getThemeSettingsDefaults();
             mThemeStyle = defaultSettings.style;
 
