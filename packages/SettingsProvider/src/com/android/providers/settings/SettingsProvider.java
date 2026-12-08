@@ -4428,6 +4428,10 @@ public class SettingsProvider extends ContentProvider {
                     return;
                 }
 
+                // UnknownOS: once per user, move phones that still use the old default sounds
+                // to ours. Kept apart from SETTINGS_VERSION so LineageOS merges stay clean.
+                migrateUnknownOsSoundsLocked();
+
                 // The version of all settings for a user is the same (all users have secure).
                 SettingsState secureSettings = getSettingsLocked(
                         SETTINGS_TYPE_SECURE, mUserId, mDeviceId);
@@ -4482,6 +4486,84 @@ public class SettingsProvider extends ContentProvider {
                 SettingsState systemSettings = getSettingsLocked(
                         SETTINGS_TYPE_SYSTEM, mUserId, mDeviceId);
                 systemSettings.setVersionLocked(newVersion);
+            }
+
+            // UnknownOS: bump when the default sounds change again.
+            private static final String UNKNOWNOS_SOUNDS_VERSION = "unknownos_sounds_version";
+            private static final String UNKNOWNOS_SOUNDS_CURRENT = "1";
+
+            @SuppressWarnings("GuardedBy")
+            private void migrateUnknownOsSoundsLocked() {
+                final SettingsState secureSettings = getSecureSettingsLocked(mUserId, mDeviceId);
+                final Setting done = secureSettings.getSettingLocked(UNKNOWNOS_SOUNDS_VERSION);
+                if (!done.isNull() && UNKNOWNOS_SOUNDS_CURRENT.equals(done.getValue())) {
+                    return;
+                }
+
+                // Lock screen and battery sounds: switch only if still the old AOSP default.
+                if (mUserId == UserHandle.USER_SYSTEM) {
+                    final SettingsState globalSettings = getGlobalSettingsLocked();
+                    final Resources res = getContext().getResources();
+                    replaceOldSoundLocked(globalSettings, Settings.Global.LOCK_SOUND,
+                            "/product/media/audio/ui/Lock.ogg",
+                            res.getString(R.string.def_lock_sound));
+                    replaceOldSoundLocked(globalSettings, Settings.Global.UNLOCK_SOUND,
+                            "/product/media/audio/ui/Unlock.ogg",
+                            res.getString(R.string.def_unlock_sound));
+                    replaceOldSoundLocked(globalSettings, Settings.Global.LOW_BATTERY_SOUND,
+                            "/product/media/audio/ui/LowBattery.ogg",
+                            res.getString(R.string.def_low_battery_sound));
+                    replaceOldSoundLocked(globalSettings, Settings.Global.CHARGING_STARTED_SOUND,
+                            "/product/media/audio/ui/ChargingStarted.ogg",
+                            res.getString(R.string.def_charging_started_sound));
+                    replaceOldSoundLocked(globalSettings,
+                            Settings.Global.WIRELESS_CHARGING_STARTED_SOUND,
+                            "/product/media/audio/ui/WirelessChargingStarted.ogg",
+                            res.getString(R.string.def_wireless_charging_started_sound));
+                }
+
+                // Ringtone, notification and alarm: if still the old LineageOS default, clear the
+                // "already set" flag; MediaProvider then applies the new ro.config.* default
+                // (RingtoneManager.ensureDefaultRingtones) at its next scan, during this boot.
+                final SettingsState systemSettings = getSystemSettingsLocked(mUserId, mDeviceId);
+                resetOldRingtoneLocked(systemSettings, Settings.System.RINGTONE,
+                        "ringtone_set", "Orion");
+                resetOldRingtoneLocked(systemSettings, Settings.System.NOTIFICATION_SOUND,
+                        "notification_sound_set", "Argon");
+                resetOldRingtoneLocked(systemSettings, Settings.System.ALARM_ALERT,
+                        "alarm_alert_set", "Hassium");
+
+                secureSettings.insertSettingLocked(UNKNOWNOS_SOUNDS_VERSION,
+                        UNKNOWNOS_SOUNDS_CURRENT, null, true, SettingsState.SYSTEM_PACKAGE_NAME);
+            }
+
+            @SuppressWarnings("GuardedBy")
+            private void replaceOldSoundLocked(SettingsState settings, String name,
+                    String oldValue, String newValue) {
+                final Setting current = settings.getSettingLocked(name);
+                if (!current.isNull() && oldValue.equals(current.getValue())
+                        && !TextUtils.isEmpty(newValue) && !oldValue.equals(newValue)) {
+                    settings.insertSettingLocked(name, newValue, null, true,
+                            SettingsState.SYSTEM_PACKAGE_NAME);
+                }
+            }
+
+            @SuppressWarnings("GuardedBy")
+            private void resetOldRingtoneLocked(SettingsState settings, String name,
+                    String flag, String oldTitle) {
+                final Setting current = settings.getSettingLocked(name);
+                if (current.isNull() || TextUtils.isEmpty(current.getValue())) {
+                    return;     // never set, or silent on purpose
+                }
+                final String title;
+                try {
+                    title = Uri.parse(current.getValue()).getQueryParameter("title");
+                } catch (RuntimeException e) {
+                    return;
+                }
+                if (oldTitle.equals(title)) {
+                    settings.deleteSettingLocked(flag);
+                }
             }
 
             private SettingsState getGlobalSettingsLocked() {
