@@ -81,6 +81,7 @@ import com.android.internal.app.LockedAppActivity;
 import com.android.internal.app.SuspendedAppActivity;
 import com.android.internal.app.UnlaunchableAppActivity;
 import com.android.server.LocalServices;
+import com.android.server.net.NetworkPolicyManagerInternal;
 import com.android.server.am.ActivityManagerService;
 import com.android.server.wm.ActivityInterceptorCallback.ActivityInterceptResult;
 
@@ -273,6 +274,10 @@ class ActivityStartInterceptor {
         if (interceptLockedProfileIfNeeded()) {
             return true;
         }
+        if (interceptUnknownNetworkPromptIfNeeded()) {
+            // UnknownOS: Network access. Ask whether a newly installed app may use the network.
+            return true;
+        }
         if (interceptHomeIfNeeded()) {
             // Replace primary home intents directed at displays that do not support primary home
             // but support secondary home with the relevant secondary home activity. Or the home
@@ -397,6 +402,50 @@ class ActivityStartInterceptor {
         return true;
     }
 
+
+    /** UnknownOS: the Settings dialog that asks whether a new app may use the network. */
+    private static final ComponentName UNKNOWN_NETWORK_PROMPT_ACTIVITY = new ComponentName(
+            "com.android.settings", "com.android.settings.unknown.NetworkAccessPromptActivity");
+
+    /**
+     * UnknownOS: Network access. A newly installed app has no network until the user answers
+     * a prompt. On its first launch, by any route, show the prompt, then the original launch.
+     */
+    private boolean interceptUnknownNetworkPromptIfNeeded() {
+        if (mAInfo == null || mAInfo.applicationInfo == null) {
+            return false;
+        }
+        final int uid = mAInfo.applicationInfo.uid;
+        final NetworkPolicyManagerInternal npmi =
+                LocalServices.getService(NetworkPolicyManagerInternal.class);
+        if (npmi == null || !npmi.isUidNetworkPromptPending(uid)) {
+            return false;
+        }
+        final Intent prompt = new Intent()
+                .setComponent(UNKNOWN_NETWORK_PROMPT_ACTIVITY)
+                .putExtra(Intent.EXTRA_PACKAGE_NAME, mAInfo.applicationInfo.packageName)
+                .putExtra(Intent.EXTRA_UID, uid)
+                .setFlags(FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
+        final ResolveInfo promptRInfo = mSupervisor.resolveIntent(prompt, null /* resolvedType */,
+                mUserId, 0, mRealCallingUid, mRealCallingPid);
+        final ActivityInfo promptAInfo = mSupervisor.resolveActivity(prompt, promptRInfo,
+                mStartFlags, null /*profilerInfo*/);
+        if (promptAInfo == null) {
+            // The dialog is missing: launch normally (the app stays without network).
+            Slog.w(TAG, "Network access prompt activity not found");
+            return false;
+        }
+        final IntentSender target = createIntentSenderForOriginalIntent(mCallingUid,
+                FLAG_IMMUTABLE | FLAG_ONE_SHOT);
+        prompt.putExtra(Intent.EXTRA_INTENT, target);
+        mIntent = prompt;
+        mCallingPid = mRealCallingPid;
+        mCallingUid = mRealCallingUid;
+        mResolvedType = null;
+        mRInfo = promptRInfo;
+        mAInfo = promptAInfo;
+        return true;
+    }
 
     private boolean interceptLockedByAppLockPackageIfNeeded() {
         if (!(android.security.Flags.appLockApis() && android.security.Flags.appLockCore())) {

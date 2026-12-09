@@ -106,6 +106,7 @@ import static android.net.NetworkPolicyManager.POLICY_LOCKDOWN_VPN;
 import static android.net.NetworkPolicyManager.POLICY_LOCKDOWN_VPN_MASK;
 import static android.net.NetworkPolicyManager.POLICY_NONE;
 import static android.net.NetworkPolicyManager.POLICY_REJECT_ALL;
+import static android.net.NetworkPolicyManager.POLICY_UNKNOWN_NETWORK_PROMPT;
 import static android.net.NetworkPolicyManager.POLICY_REJECT_CELLULAR;
 import static android.net.NetworkPolicyManager.POLICY_REJECT_METERED_BACKGROUND;
 import static android.net.NetworkPolicyManager.POLICY_REJECT_VPN;
@@ -439,6 +440,19 @@ public class NetworkPolicyManagerService extends INetworkPolicyManager.Stub {
     private static final String ATTR_UID = "uid";
     private static final String ATTR_APP_ID = "appId";
     private static final String ATTR_POLICY = "policy";
+
+    /**
+     * UnknownOS: Network access. Secure setting (per user, default on): new apps get no network
+     * until the user answers a prompt on their first launch.
+     */
+    private static final String UNKNOWN_NETWORK_ASK_NEW_APPS = "unknown_network_ask_new_apps";
+
+    /**
+     * UnknownOS: UIDs with POLICY_REJECT_ALL and POLICY_UNKNOWN_NETWORK_PROMPT, mirrored from
+     * mUidPolicy so that the activity start interceptor can read it without taking our locks.
+     */
+    private final java.util.Set<Integer> mUnknownNetworkPromptUids =
+            java.util.concurrent.ConcurrentHashMap.newKeySet();
     private static final String ATTR_SUB_ID = "subId";
     private static final String ATTR_TITLE = "title";
     private static final String ATTR_SUMMARY = "summary";
@@ -1526,6 +1540,9 @@ public class NetworkPolicyManagerService extends INetworkPolicyManager.Stub {
             if (uid == -1) return;
 
             if (ACTION_PACKAGE_ADDED.equals(action)) {
+                // UnknownOS: Network access. Read outside our locks.
+                final boolean askNewApp = !intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)
+                        && shouldAskNewApps(uid);
                 // update rules for UID, since it might be subject to
                 // global background data policy
                 // Clear the cache for the app
@@ -1534,10 +1551,21 @@ public class NetworkPolicyManagerService extends INetworkPolicyManager.Stub {
                     if (!hasInternetPermissionUL(uid) && !isSystemApp(uid)) {
                         Slog.i(TAG, "ACTION_PACKAGE_ADDED for uid=" + uid + ", no INTERNET");
                         addUidPolicy(uid, POLICY_REJECT_ALL);
+                    } else if (askNewApp && !isSystemApp(uid)) {
+                        // UnknownOS: Network access. A new app gets no network until the user
+                        // answers the prompt shown on its first launch.
+                        Slog.i(TAG, "ACTION_PACKAGE_ADDED for uid=" + uid
+                                + ", network blocked until the user is asked");
+                        addUidPolicy(uid, POLICY_REJECT_ALL | POLICY_UNKNOWN_NETWORK_PROMPT);
                     }
                     updateRestrictionRulesForUidUL(uid);
                 }
             }
+        }
+
+        private boolean shouldAskNewApps(int uid) {
+            return Settings.Secure.getIntForUser(mContext.getContentResolver(),
+                    UNKNOWN_NETWORK_ASK_NEW_APPS, 1, UserHandle.getUserId(uid)) != 0;
         }
 
         private boolean isSystemApp(int uid) {
@@ -1602,6 +1630,7 @@ public class NetworkPolicyManagerService extends INetworkPolicyManager.Stub {
                                     final int uid = mUidPolicy.keyAt(i);
                                     if (UserHandle.getUserId(uid) == userId) {
                                         mUidPolicy.delete(uid);
+                                        mUnknownNetworkPromptUids.remove(uid);
                                     }
                                 }
                             }
@@ -2954,6 +2983,7 @@ public class NetworkPolicyManagerService extends INetworkPolicyManager.Stub {
         mSubscriptionPlans.clear();
         mSubscriptionPlansOwner.clear();
         mUidPolicy.clear();
+        mUnknownNetworkPromptUids.clear();
 
         FileInputStream fis = null;
         try {
@@ -3713,6 +3743,13 @@ public class NetworkPolicyManagerService extends INetworkPolicyManager.Stub {
         } else {
             mUidPolicy.put(uid, policy);
         }
+        // UnknownOS: Network access
+        final int prompt = POLICY_REJECT_ALL | POLICY_UNKNOWN_NETWORK_PROMPT;
+        if ((policy & prompt) == prompt) {
+            mUnknownNetworkPromptUids.add(uid);
+        } else {
+            mUnknownNetworkPromptUids.remove(uid);
+        }
         updateRestrictedModeForUidUL(uid);
         // uid policy changed, recompute rules and persist policy.
         updateRulesForDataUsageRestrictionsUL(uid);
@@ -3783,6 +3820,7 @@ public class NetworkPolicyManagerService extends INetworkPolicyManager.Stub {
         if (uids.length > 0) {
             for (int uid : uids) {
                 mUidPolicy.delete(uid);
+                mUnknownNetworkPromptUids.remove(uid);
             }
             changed = true;
         }
@@ -5921,6 +5959,7 @@ public class NetworkPolicyManagerService extends INetworkPolicyManager.Stub {
         mUidState.delete(uid);
         mActivityManagerInternal.onUidBlockedReasonsChanged(uid, BLOCKED_REASON_NONE);
         mUidPolicy.delete(uid);
+        mUnknownNetworkPromptUids.remove(uid);
         mUidFirewallStandbyRules.delete(uid);
         mBackgroundTransitioningUids.delete(uid);
         mPowerSaveWhitelistExceptIdleAppIds.delete(uid);
@@ -7162,6 +7201,11 @@ public class NetworkPolicyManagerService extends INetworkPolicyManager.Stub {
     }
 
     private class NetworkPolicyManagerInternalImpl extends NetworkPolicyManagerInternal {
+
+        @Override
+        public boolean isUidNetworkPromptPending(int uid) {
+            return mUnknownNetworkPromptUids.contains(uid);
+        }
 
         @Override
         public void resetUserState(int userId) {

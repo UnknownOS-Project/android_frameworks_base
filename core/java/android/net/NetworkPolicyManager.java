@@ -109,6 +109,12 @@ public class NetworkPolicyManager {
      * @hide
      */
     public static final int POLICY_REJECT_ALL = 0x40000;
+    /**
+     * UnknownOS: Network access. The app was installed with {@link #POLICY_REJECT_ALL} and the
+     * user is asked on its first launch whether it may use the network.
+     * @hide
+     */
+    public static final int POLICY_UNKNOWN_NETWORK_PROMPT = 0x100000;
 
     /** @hide */
     public static final int POLICY_LOCKDOWN_VPN = POLICY_REJECT_WIFI | POLICY_REJECT_CELLULAR;

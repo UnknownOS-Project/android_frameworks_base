@@ -40,6 +40,12 @@ public abstract class NetworkPolicyManagerInternal {
     public abstract void resetUserState(int userId);
 
     /**
+     * UnknownOS: Network access. Whether the user still has to be asked if this UID may use the
+     * network. Lock-free, so it is safe to call with the window manager lock held.
+     */
+    public abstract boolean isUidNetworkPromptPending(int uid);
+
+    /**
      * Informs that an appId has been added or removed from the temp-powersave-allowlist so that
      * that network rules for that appId can be updated.
      *
