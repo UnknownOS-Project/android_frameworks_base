@@ -4467,15 +4467,9 @@ public class Editor {
                 highlightTextDifferences(mSuggestionInfos[i], spanUnionStart, spanUnionEnd);
             }
 
-            // Make "Add to dictionary" item visible if there is a span with the misspelled flag
-            int addToDictionaryButtonVisibility = View.GONE;
-            if (mMisspelledSpanInfo.mSuggestionSpan != null) {
-                if (mMisspelledSpanInfo.mSpanStart >= 0
-                        && mMisspelledSpanInfo.mSpanEnd > mMisspelledSpanInfo.mSpanStart) {
-                    addToDictionaryButtonVisibility = View.VISIBLE;
-                }
-            }
-            mAddToDictionaryButton.setVisibility(addToDictionaryButtonVisibility);
+            // UnknownOS: no personal dictionary screen (ACTION_USER_DICTIONARY_INSERT has no
+            // handler), so "Add to dictionary" stays hidden instead of crashing the app.
+            mAddToDictionaryButton.setVisibility(View.GONE);
 
             if (mSuggestionRangeSpan == null) mSuggestionRangeSpan = new SuggestionRangeSpan();
             final int underlineColor;
