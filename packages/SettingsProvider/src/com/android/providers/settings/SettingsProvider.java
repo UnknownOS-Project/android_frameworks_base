@@ -4490,18 +4490,28 @@ public class SettingsProvider extends ContentProvider {
 
             // UnknownOS: bump when the default sounds change again.
             private static final String UNKNOWNOS_SOUNDS_VERSION = "unknownos_sounds_version";
-            private static final String UNKNOWNOS_SOUNDS_CURRENT = "1";
+            // 1: Beta 2 sounds (Terminal). 2: Uplink ringtone replaces the Terminal ringtone.
+            private static final int UNKNOWNOS_SOUNDS_CURRENT = 2;
 
             @SuppressWarnings("GuardedBy")
             private void migrateUnknownOsSoundsLocked() {
                 final SettingsState secureSettings = getSecureSettingsLocked(mUserId, mDeviceId);
                 final Setting done = secureSettings.getSettingLocked(UNKNOWNOS_SOUNDS_VERSION);
-                if (!done.isNull() && UNKNOWNOS_SOUNDS_CURRENT.equals(done.getValue())) {
+                int version = 0;
+                if (!done.isNull()) {
+                    try {
+                        version = Integer.parseInt(done.getValue());
+                    } catch (NumberFormatException e) {
+                        version = 0;
+                    }
+                }
+                if (version >= UNKNOWNOS_SOUNDS_CURRENT) {
                     return;
                 }
+                final SettingsState systemSettings = getSystemSettingsLocked(mUserId, mDeviceId);
 
                 // Lock screen and battery sounds: switch only if still the old AOSP default.
-                if (mUserId == UserHandle.USER_SYSTEM) {
+                if (version < 1 && mUserId == UserHandle.USER_SYSTEM) {
                     final SettingsState globalSettings = getGlobalSettingsLocked();
                     final Resources res = getContext().getResources();
                     replaceOldSoundLocked(globalSettings, Settings.Global.LOCK_SOUND,
@@ -4525,16 +4535,24 @@ public class SettingsProvider extends ContentProvider {
                 // Ringtone, notification and alarm: if still the old LineageOS default, clear the
                 // "already set" flag; MediaProvider then applies the new ro.config.* default
                 // (RingtoneManager.ensureDefaultRingtones) at its next scan, during this boot.
-                final SettingsState systemSettings = getSystemSettingsLocked(mUserId, mDeviceId);
-                resetOldRingtoneLocked(systemSettings, Settings.System.RINGTONE,
-                        "ringtone_set", "Orion");
-                resetOldRingtoneLocked(systemSettings, Settings.System.NOTIFICATION_SOUND,
-                        "notification_sound_set", "Argon");
-                resetOldRingtoneLocked(systemSettings, Settings.System.ALARM_ALERT,
-                        "alarm_alert_set", "Hassium");
+                if (version < 1) {
+                    resetOldRingtoneLocked(systemSettings, Settings.System.RINGTONE,
+                            "ringtone_set", "Orion");
+                    resetOldRingtoneLocked(systemSettings, Settings.System.NOTIFICATION_SOUND,
+                            "notification_sound_set", "Argon");
+                    resetOldRingtoneLocked(systemSettings, Settings.System.ALARM_ALERT,
+                            "alarm_alert_set", "Hassium");
+                }
+
+                // The Terminal ringtone is no longer shipped: move it to the new default (Uplink).
+                if (version < 2) {
+                    resetOldRingtoneLocked(systemSettings, Settings.System.RINGTONE,
+                            "ringtone_set", "Unknown Terminal");
+                }
 
                 secureSettings.insertSettingLocked(UNKNOWNOS_SOUNDS_VERSION,
-                        UNKNOWNOS_SOUNDS_CURRENT, null, true, SettingsState.SYSTEM_PACKAGE_NAME);
+                        Integer.toString(UNKNOWNOS_SOUNDS_CURRENT), null, true,
+                        SettingsState.SYSTEM_PACKAGE_NAME);
             }
 
             @SuppressWarnings("GuardedBy")
